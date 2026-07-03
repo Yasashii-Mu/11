@@ -6,7 +6,7 @@ from urllib3.exceptions import InsecureRequestWarning
 class reserve:
     def __init__(self, sleep_time=0.2, max_attempt=10, enable_slider=True, reserve_next_day=False):
         self.login_page = "https://passport2.chaoxing.com/mlogin?loginType=1&newversion=true&fid="
-        self.url_tpl = "https://reserve.chaoxing.com/front/apps/seatengine/select?id={}&day={}&backLevel=2&seatId=3727"
+        self.url_tpl = "https://reserve.chaoxing.com/front/third/apps/seatengine/select?id={}&day={}&backLevel=2&seatId=3727&wfwEngineEnc="
         self.submit_url = "https://reserve.chaoxing.com/data/apps/seatengine/submit"
         self.login_url = "https://passport2.chaoxing.com/fanyalogin"
         self.requests = requests.session()
@@ -90,35 +90,36 @@ class reserve:
                                                 cv2.cvtColor(cv2.Canny(tp2,100,200),cv2.COLOR_GRAY2RGB),
                                                 cv2.TM_CCOEFF_NORMED))[3][0]
 
-    def submit(self, times, roomid, seatid, action):
+    def submit(self, times, roomid, seatid, action, captcha_hint=""):
         delta = 1 if self.reserve_next_day else 0
         day = datetime.date.today() + datetime.timedelta(days=delta)
         if action: day = datetime.date.today() + datetime.timedelta(days=1 + delta)
         day_str = str(day)
 
         for seat in seatid:
-            suc = False
-            while ~suc and self.max_attempt > 0:
-                captcha = ""
-                if self.enable_slider:
-                    captcha = self._solve_captcha()
-                    if not captcha: time.sleep(0.3); self.max_attempt -= 1; continue
+            while self.max_attempt > 0:
+                # 解一次验证码 + 拿一次 enc
+                captcha = captcha_hint or (self._solve_captcha() if self.enable_slider else "")
+                if self.enable_slider and not captcha: continue
 
                 submit_enc = self._get_submit_enc(roomid, day_str)
-                if not submit_enc: time.sleep(self.sleep_time); self.max_attempt -= 1; continue
+                if not submit_enc: continue
 
-                params = {"roomId": roomid, "startTime": times[0], "endTime": times[1],
-                          "day": day_str, "seatNum": seat, "captcha": captcha,
-                          "wyToken": "", "wfwEngineEnc": ""}
-                params["enc"] = verify_param_seatengine(params, submit_enc)
-
-                headers = dict(self.submit_headers)
-                headers["Referer"] = self.url_tpl.format(roomid, day_str)
-
-                result = json.loads(self.requests.post(self.submit_url, data=params,
-                    headers=headers, verify=False).content.decode("utf-8"))
-                logging.info(f"{result}")
-                if result.get("success", False): return True
-                time.sleep(self.sleep_time)
-                self.max_attempt -= 1
+                # 高速连发，遇到 303 退出重换 enc
+                fresh = True
+                for i in range(self.max_attempt):
+                    par = {"roomId": roomid, "startTime": times[0], "endTime": times[1],
+                           "day": day_str, "seatNum": seat, "captcha": captcha,
+                           "wyToken": "", "wfwEngineEnc": ""}
+                    par["enc"] = verify_param_seatengine(par, submit_enc)
+                    try:
+                        r = json.loads(self.requests.post(self.submit_url, data=par,
+                            headers={"Referer": self.url_tpl.format(roomid, day_str), **self.submit_headers},
+                            verify=False).content.decode("utf-8"))
+                        if r.get("success", False):
+                            logging.info(f"🎉 {r}")
+                            return True
+                        if "303" in r.get("msg",""): fresh = False; break  # enc 过期
+                    except: pass
+                self.max_attempt = 0 if fresh else self.max_attempt  # 完成则退出，303 则重试
         return False
