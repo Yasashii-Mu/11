@@ -17,9 +17,20 @@
 ### 本地部署
 
 ```bash
-pip install cryptography requests numpy opencv-python
-python main.py -m debug   # 测试配置
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
 python main.py            # 正式运行
+```
+
+如果不使用虚拟环境，请将上述命令中的 `python` 和 `pip` 替换为 `python3` 和 `python3 -m pip`。
+
+如果 Homebrew Python 安装依赖时出现证书验证错误，可执行以下命令后重试安装：
+
+```bash
+export SSL_CERT_FILE="$(python3 -c 'import certifi; print(certifi.where())')"
+python -m pip install -r requirements.txt
 ```
 
 ## 配置说明
