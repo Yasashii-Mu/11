@@ -7,7 +7,7 @@ get_current_time = lambda action: time.strftime("%H:%M:%S", time.localtime(time.
 SLEEPTIME = 0.2
 ENDTIME = "12:01:00"
 ENABLE_SLIDER = True
-MAX_ATTEMPT = 20
+MAX_ATTEMPT = 100
 RESERVE_NEXT_DAY = True
 
 def main(users, action=False):
@@ -32,10 +32,8 @@ def main(users, action=False):
             logging.info(f"Captcha prewarmed")
 
         while t < ENDTIME:
-            s.max_attempt = MAX_ATTEMPT  # 每轮重置次数，确保不停抢
+            s.max_attempt = MAX_ATTEMPT
             suc = s.submit(times, roomid, seatid, action, captcha_hint)
-            captcha_hint = ""  # 后续循环重新解
-            print(f"time={t} success={[suc]}")
             if suc: print("reserved successfully!"); return
             t = get_current_time(action)
 

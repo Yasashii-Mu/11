@@ -96,32 +96,38 @@ class reserve:
         if action: day = datetime.date.today() + datetime.timedelta(days=1 + delta)
         day_str = str(day)
 
+        captcha = captcha_hint
+        base_headers = {"Referer": self.url_tpl.format(roomid, day_str), **self.submit_headers}
+
         for seat in seatid:
             while self.max_attempt > 0:
-                # 解一次验证码 + 拿一次 enc
-                captcha = captcha_hint or (self._solve_captcha() if self.enable_slider else "")
+                # 仅当没有缓存验证码时才重新解
+                if self.enable_slider and not captcha:
+                    captcha = self._solve_captcha()
                 if self.enable_slider and not captcha: continue
 
                 submit_enc = self._get_submit_enc(roomid, day_str)
                 if not submit_enc: continue
 
-                # 高速连发，预生成 Referer 避免每次重复计算
-                base_headers = {"Referer": self.url_tpl.format(roomid, day_str), **self.submit_headers}
-                fresh = True
                 for _ in range(self.max_attempt):
                     par = {"roomId": roomid, "startTime": times[0], "endTime": times[1],
                            "day": day_str, "seatNum": seat, "captcha": captcha,
                            "wyToken": "", "wfwEngineEnc": ""}
                     par["enc"] = verify_param_seatengine(par, submit_enc)
                     try:
-                        resp = self.requests.post(self.submit_url, data=par, headers=base_headers, verify=False)
-                        r = resp.json()
-                    except Exception as e:
-                        logging.warning(f"网络异常: {e}")
+                        r = self.requests.post(self.submit_url, data=par, headers=base_headers, verify=False).json()
+                    except Exception:
                         continue
                     if r.get("success", False):
                         logging.info(f"🎉 {r}")
                         return True
-                    if "303" in r.get("msg", ""): fresh = False; break
-                self.max_attempt = 0 if fresh else self.max_attempt  # 完成则退出，303 则重试
+                    msg = r.get("msg","")
+                    if "303" in msg:
+                        captcha = self._solve_captcha() if self.enable_slider else ""
+                        submit_enc = self._get_submit_enc(roomid, day_str) or submit_enc
+                        continue
+                    if "验证" in msg:
+                        captcha = self._solve_captcha()
+                        continue
+                self.max_attempt = 0
         return False
