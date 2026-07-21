@@ -5,7 +5,7 @@
             "password": "",
             "time": ["15:00","22:00"],
             "roomid": "11229",
-            "seatid": ["20"],
+            "seatid": ["020","164","013","128","165"],
             "daysofweek": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
         }
     ]
