@@ -105,21 +105,23 @@ class reserve:
                 submit_enc = self._get_submit_enc(roomid, day_str)
                 if not submit_enc: continue
 
-                # 高速连发，遇到 303 退出重换 enc
+                # 高速连发，预生成 Referer 避免每次重复计算
+                base_headers = {"Referer": self.url_tpl.format(roomid, day_str), **self.submit_headers}
                 fresh = True
-                for i in range(self.max_attempt):
+                for _ in range(self.max_attempt):
                     par = {"roomId": roomid, "startTime": times[0], "endTime": times[1],
                            "day": day_str, "seatNum": seat, "captcha": captcha,
                            "wyToken": "", "wfwEngineEnc": ""}
                     par["enc"] = verify_param_seatengine(par, submit_enc)
                     try:
-                        r = json.loads(self.requests.post(self.submit_url, data=par,
-                            headers={"Referer": self.url_tpl.format(roomid, day_str), **self.submit_headers},
-                            verify=False).content.decode("utf-8"))
-                        if r.get("success", False):
-                            logging.info(f"🎉 {r}")
-                            return True
-                        if "303" in r.get("msg",""): fresh = False; break  # enc 过期
-                    except: pass
+                        resp = self.requests.post(self.submit_url, data=par, headers=base_headers, verify=False)
+                        r = resp.json()
+                    except Exception as e:
+                        logging.warning(f"网络异常: {e}")
+                        continue
+                    if r.get("success", False):
+                        logging.info(f"🎉 {r}")
+                        return True
+                    if "303" in r.get("msg", ""): fresh = False; break
                 self.max_attempt = 0 if fresh else self.max_attempt  # 完成则退出，303 则重试
         return False

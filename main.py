@@ -7,7 +7,7 @@ get_current_time = lambda action: time.strftime("%H:%M:%S", time.localtime(time.
 SLEEPTIME = 0.2
 ENDTIME = "12:01:00"
 ENABLE_SLIDER = True
-MAX_ATTEMPT = 10
+MAX_ATTEMPT = 20
 RESERVE_NEXT_DAY = True
 
 def main(users, action=False):
