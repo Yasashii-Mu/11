@@ -3,9 +3,9 @@
         {
             "username": "",
             "password": "",
-            "time": ["08:00","09:00"],
+            "time": ["09:00","22:00"],
             "roomid": "11229",
-            "seatid": ["004","020","164","013","128","165"],
+            "seatid": ["182"],
             "daysofweek": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
         }
     ]
