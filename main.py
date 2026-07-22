@@ -7,8 +7,8 @@ import time
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 from utils import reserve, get_user_credentials
 
-SLEEPTIME = 0.2
-ENDTIME = "15:01:00"
+SLEEPTIME = 0.15
+ENDTIME = "12:01:00"
 ENABLE_SLIDER = True
 MAX_ATTEMPT = 100
 RESERVE_NEXT_DAY = True
