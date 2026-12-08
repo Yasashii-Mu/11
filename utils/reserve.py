@@ -134,10 +134,10 @@ class reserve:
                                                 cv2.cvtColor(cv2.Canny(tp2,100,200),cv2.COLOR_GRAY2RGB),
                                                 cv2.TM_CCOEFF_NORMED))[3][0]
 
-    def submit(self, times, roomid, seatid, action, captcha_hint=""):
+    def submit(self, times, roomid, seatid, action, captcha_hint="", deadline=None):
         delta = 1 if self.reserve_next_day else 0
-        day = datetime.date.today() + datetime.timedelta(days=delta)
-        if action: day = datetime.date.today() + datetime.timedelta(days=1 + delta)
+        beijing = datetime.timezone(datetime.timedelta(hours=8))
+        day = datetime.datetime.now(beijing).date() + datetime.timedelta(days=delta)
         day_str = str(day)
 
         captcha = captcha_hint
@@ -146,6 +146,8 @@ class reserve:
         for seat in seatid:
             submit_enc = ""
             for _ in range(self.max_attempt):
+                if deadline is not None and datetime.datetime.now(beijing) >= deadline:
+                    return False
                 if self.enable_slider and not captcha:
                     captcha = self._solve_captcha()
                     if not captcha:
@@ -162,6 +164,8 @@ class reserve:
                        "day": day_str, "seatNum": seat, "captcha": captcha,
                        "wyToken": "", "wfwEngineEnc": ""}
                 par["enc"] = verify_param_seatengine(par, submit_enc)
+                if deadline is not None and datetime.datetime.now(beijing) >= deadline:
+                    return False
                 try:
                     response = self.requests.post(
                         self.submit_url, data=par, headers=base_headers, verify=False,
@@ -183,4 +187,5 @@ class reserve:
                     submit_enc = self._get_submit_enc(roomid, day_str)
                 elif "验证" in msg:
                     captcha = self._solve_captcha() if self.enable_slider else ""
+                time.sleep(self.sleep_time)
         return False

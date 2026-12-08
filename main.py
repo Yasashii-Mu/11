@@ -3,25 +3,52 @@ import json
 import logging
 import os
 import time
+from datetime import datetime, timedelta, timezone
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 from utils import reserve, get_user_credentials
 
 SLEEPTIME = 0.15
+STARTTIME = "12:00:00"
 ENDTIME = "12:01:00"
 ENABLE_SLIDER = True
 MAX_ATTEMPT = 100
 RESERVE_NEXT_DAY = True
+BEIJING = timezone(timedelta(hours=8))
+WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+
+def beijing_now():
+    return datetime.now(BEIJING)
 
 
 def get_current_time(action):
-    offset = 8 * 3600 if action else 0
-    return time.strftime("%H:%M:%S", time.localtime(time.time() + offset))
+    return beijing_now().strftime("%H:%M:%S")
 
 
 def get_current_weekday(action):
-    offset = 8 * 3600 if action else 0
-    return time.strftime("%A", time.localtime(time.time() + offset))
+    return WEEKDAYS[beijing_now().weekday()]
+
+
+def validate_times(times):
+    if not isinstance(times, list) or len(times) != 2:
+        raise ValueError("预约时段必须为 [开始时间, 结束时间]")
+    try:
+        start, end = (datetime.strptime(value, "%H:%M").time() for value in times)
+    except (TypeError, ValueError):
+        raise ValueError("预约时间必须使用 HH:MM 格式") from None
+    if start >= end:
+        raise ValueError("预约结束时间必须晚于开始时间")
+
+
+def reservation_plan(user, now=None):
+    now = now or beijing_now()
+    day = now.date() + timedelta(days=int(RESERVE_NEXT_DAY))
+    weekday = WEEKDAYS[day.weekday()]
+    if weekday not in user["daysofweek"]:
+        return day, None
+    times = user.get("weekly_times", {}).get(weekday, user["time"])
+    return day, times
 
 
 def load_user(users, action):
@@ -35,14 +62,24 @@ def load_user(users, action):
         raise ValueError(f"缺少配置项: {', '.join(sorted(missing))}")
     if len(user["time"]) != 2 or not user["seatid"] or not user["daysofweek"]:
         raise ValueError("time、seatid 或 daysofweek 配置无效")
+    if any(day not in WEEKDAYS for day in user["daysofweek"]):
+        raise ValueError("daysofweek 包含无效星期名称")
+    validate_times(user["time"])
+    weekly_times = user.get("weekly_times", {})
+    if not isinstance(weekly_times, dict) or any(day not in WEEKDAYS for day in weekly_times):
+        raise ValueError("weekly_times 必须为有效星期名称到时段的映射")
+    for times in weekly_times.values():
+        validate_times(times)
 
     if not action:
+        if not user["username"].strip() or not user["password"]:
+            raise ValueError("请填写账号密码，或使用 --action 从 GitHub Secrets 读取")
         return user
 
     usernames, passwords = get_user_credentials(action)
     username = usernames.strip()
-    password = passwords.strip()
-    if not username or not password or "," in username or "," in password:
+    password = passwords
+    if not username or not password:
         raise ValueError("USERNAMES 和 PASSWORDS 必须各提供一组非空凭据")
     user.update(username=username, password=password)
     return user
@@ -50,8 +87,16 @@ def load_user(users, action):
 
 def main(user, action=False):
     logging.info("start %s action=%s", get_current_time(action), action)
-    if get_current_weekday(action) not in user["daysofweek"]:
-        logging.info("今天不在预约日期，跳过")
+    now = beijing_now()
+    day, times = reservation_plan(user, now)
+    if times is None:
+        logging.info("目标使用日期 %s 不在预约日期，跳过", day)
+        return True
+    logging.info("预约使用日期 %s，时段 %s-%s，房间 %s，座位 %s", day, *times, user["roomid"], user["seatid"])
+    start = datetime.combine(now.date(), datetime.strptime(STARTTIME, "%H:%M:%S").time(), BEIJING)
+    deadline = datetime.combine(now.date(), datetime.strptime(ENDTIME, "%H:%M:%S").time(), BEIJING)
+    if now >= deadline:
+        logging.error("已超过今天的预约截止时间 %s", ENDTIME)
         return False
 
     s = reserve(SLEEPTIME, MAX_ATTEMPT, ENABLE_SLIDER, RESERVE_NEXT_DAY)
@@ -60,15 +105,20 @@ def main(user, action=False):
         return False
     s.requests.headers.update({"Host": "reserve.chaoxing.com"})
 
+    logging.info("等待北京时间 %s 开始预约", STARTTIME)
+    while beijing_now() < start:
+        time.sleep(min(1.0, max(0, (start - beijing_now()).total_seconds())))
+
     captcha_hint = ""
     if ENABLE_SLIDER:
         captcha_hint = s._solve_captcha()
         logging.info("验证码已预热")
 
-    while get_current_time(action) < ENDTIME:
-        if s.submit(user["time"], user["roomid"], user["seatid"], action, captcha_hint):
+    while beijing_now() < deadline:
+        if s.submit(times, user["roomid"], user["seatid"], action, captcha_hint, deadline=deadline):
             logging.info("预约成功")
             return True
+        time.sleep(SLEEPTIME)
 
     logging.info("本次预约结束，未成功")
     return False
@@ -79,11 +129,17 @@ if __name__ == "__main__":
     parser.add_argument("-u", "--user", default=config_path)
     parser.add_argument("-m", "--method", default="reserve", choices=["reserve", "debug", "room"])
     parser.add_argument("-a", "--action", action="store_true")
+    parser.add_argument("--check", action="store_true", help="只检查配置和凭据是否齐全，不登录或提交预约")
     args = parser.parse_args()
-    with open(args.user) as f:
+    with open(args.user, encoding="utf-8-sig") as f:
         usersdata = json.load(f).get("reserve", [])
     try:
         userdata = load_user(usersdata, args.action)
     except (ValueError, TypeError) as exc:
         parser.error(str(exc))
-    main(userdata, args.action)
+    if args.check:
+        logging.info("配置检查通过（未登录、未提交预约）")
+        day, times = reservation_plan(userdata)
+        logging.info("下次目标使用日期 %s，时段 %s", day, times)
+    else:
+        raise SystemExit(0 if main(userdata, args.action) else 1)
