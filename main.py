@@ -14,12 +14,24 @@ ENDTIME = "12:01:00"
 ENABLE_SLIDER = True
 MAX_ATTEMPT = 100
 RESERVE_NEXT_DAY = True
+LOGIN_LEAD_SECONDS = 30
+PARAMETER_LEAD_SECONDS = 15
+CAPTCHA_LEAD_SECONDS = 8
 BEIJING = timezone(timedelta(hours=8))
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
 def beijing_now():
     return datetime.now(BEIJING)
+
+
+def wait_until(target):
+    """Wait without busy spinning; use shorter sleeps near the opening time."""
+    while True:
+        remaining = (target - beijing_now()).total_seconds()
+        if remaining <= 0:
+            return
+        time.sleep(min(remaining, 0.5 if remaining > 2 else 0.01))
 
 
 def get_current_time(action):
@@ -100,22 +112,27 @@ def main(user, action=False):
         return False
 
     s = reserve(SLEEPTIME, MAX_ATTEMPT, ENABLE_SLIDER, RESERVE_NEXT_DAY)
+    wait_until(start - timedelta(seconds=LOGIN_LEAD_SECONDS))
     if not s.get_login_status() or not s.login(user["username"], user["password"])[0]:
         logging.error("登录失败，跳过本次预约")
         return False
     s.requests.headers.update({"Host": "reserve.chaoxing.com"})
-
-    logging.info("等待北京时间 %s 开始预约", STARTTIME)
-    while beijing_now() < start:
-        time.sleep(min(1.0, max(0, (start - beijing_now()).total_seconds())))
-
-    captcha_hint = ""
     if ENABLE_SLIDER:
-        captcha_hint = s._solve_captcha()
-        logging.info("验证码已预热")
+        s.prepare_solver()
+
+    wait_until(start - timedelta(seconds=PARAMETER_LEAD_SECONDS))
+    if beijing_now() < start:
+        s.prewarm_parameters(user["roomid"], day, deadline=start)
+    wait_until(start - timedelta(seconds=CAPTCHA_LEAD_SECONDS))
+    if ENABLE_SLIDER and beijing_now() < start:
+        s.prewarm_captcha(deadline=start)
+
+    logging.info("等待北京时间 %s 提交预约", STARTTIME)
+    wait_until(start)
 
     while beijing_now() < deadline:
-        if s.submit(times, user["roomid"], user["seatid"], action, captcha_hint, deadline=deadline):
+        if s.submit(times, user["roomid"], user["seatid"], action,
+                    deadline=deadline, target_day=day, not_before=start):
             logging.info("预约成功")
             return True
         time.sleep(SLEEPTIME)
