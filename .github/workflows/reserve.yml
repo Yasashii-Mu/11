@@ -8,6 +8,10 @@ on:
         description: '只检查配置，不登录或提交预约'
         type: boolean
         default: true
+      login_only:
+        description: '仅测试登录，不识别预约滑块、不提交预约'
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -35,5 +39,8 @@ jobs:
       - name: Check configuration
         run: python main.py --action --check
       - name: run script
-        if: github.event_name == 'schedule' || inputs.check_only == false
+        if: github.event_name == 'schedule' || (inputs.check_only == false && inputs.login_only == false)
         run: python main.py -m reserve --action
+      - name: Check login without reservation
+        if: github.event_name == 'workflow_dispatch' && inputs.login_only == true
+        run: python -m scripts.check_login
