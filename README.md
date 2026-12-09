@@ -1,5 +1,7 @@
 # 超星学习通图书馆座位预约（seatengine 版）
 
+> 本仓库的 Actions 已停用，正式运行已迁移至独立仓库 [Yasashii-Mu/library-seat-reserver](https://github.com/Yasashii-Mu/library-seat-reserver)。新方案使用已经实测的服务端等待计时器自动接续，不依赖本账号下未派发的 cron 事件。请不要在本仓库重复启用自动预约，以免与新任务重复运行。
+
 适配 `reserve.chaoxing.com` 新版座位预约系统，支持滑块验证码自动识别，通过 GitHub Actions 定时自动抢座。
 
 ## 部署方式
