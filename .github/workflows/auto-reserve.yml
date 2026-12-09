@@ -2,7 +2,6 @@ name: auto_Reserve
 on:
   schedule:
     - cron: "50 3 * * *" # UTC 03:50 = 北京时间 11:50
-    - cron: "*/5 * * * *" # Temporary schedule probe; never executes reservation job
   workflow_dispatch:
     inputs:
       check_only:
@@ -19,15 +18,7 @@ concurrency:
   group: library-reserve
   cancel-in-progress: false
 jobs:
-  schedule-probe:
-    if: github.event_name == 'schedule' && github.event.schedule == '*/5 * * * *'
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    steps:
-      - name: Verify scheduled trigger without login or reservation
-        run: echo "Scheduled trigger verified; reservation job intentionally skipped."
   build:
-    if: github.event_name != 'schedule' || github.event.schedule == '50 3 * * *'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
